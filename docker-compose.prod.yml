@@ -29,7 +29,7 @@ services:
       # The API's own role, studystack_app: it can only read and write rows in the app's
       # tables (ops/create-app-role.sh creates it). The database owner's password never
       # reaches this container; migrations run in the migrate service below.
-      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=studystack_app;Password=${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env, then run sudo ops/create-app-role.sh}"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${APP_DB_USER:-studystack_app};Password=${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env, then run sudo ops/create-app-role.sh}"
       Jwt__SigningKey: ${JWT_SIGNING_KEY}
       # Trust X-Forwarded-For / X-Forwarded-Proto from Caddy. Safe only because the api
       # service publishes no ports, so Caddy is the only thing that can reach it.
