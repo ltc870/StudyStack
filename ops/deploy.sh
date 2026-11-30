@@ -22,6 +22,9 @@
 #      Every image uses a moving tag (postgres:18, aspnet:10.0, ...), so this is how
 #      security patches in them arrive. PULL=0 ops/deploy.sh skips the pulls and
 #      builds from what is already here (for example while a registry is down).
+#      Before starting the new api, applies pending database migrations in a one-shot
+#      migrate container, as the database owner (the api connects as studystack_app,
+#      which can't change tables). A failed migration stops the deploy there.
 #   5. Waits until every container is running (and healthy, where it has a health
 #      check), checks that each one runs the image its name now points to (so a
 #      container that wasn't recreated can't hide behind an OK), then waits until
@@ -134,6 +137,13 @@ main() {
     step "building (PULL=0: no pulls)"
     sudo "${compose[@]}" build || fail "docker compose build failed for $project at $after"
   fi
+  # 4b. Migrations: the migrate service (profile "tools", so up -d leaves it alone)
+  #     runs "dotnet backend.dll migrate" as POSTGRES_USER and exits. --build builds it
+  #     from the code just checked out (all CACHED after the api build above). The new
+  #     api refuses to start while a migration is pending, so this runs first.
+  step "applying database migrations"
+  sudo "${compose[@]}" run --rm --build migrate \
+    || fail "database migrations failed for $project at $after (see the output above; the running api was not touched)"
   step "starting $project"
   sudo "${compose[@]}" up -d || fail "docker compose up failed for $project at $after"
 

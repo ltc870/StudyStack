@@ -26,11 +26,31 @@ services:
       provenance: false
     restart: unless-stopped
     environment:
-      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      # The API's own role, studystack_app: it can only read and write rows in the app's
+      # tables (ops/create-app-role.sh creates it). The database owner's password never
+      # reaches this container; migrations run in the migrate service below.
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=studystack_app;Password=${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env, then run sudo ops/create-app-role.sh}"
       Jwt__SigningKey: ${JWT_SIGNING_KEY}
       # Trust X-Forwarded-For / X-Forwarded-Proto from Caddy. Safe only because the api
       # service publishes no ports, so Caddy is the only thing that can reach it.
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # One-shot: applies pending EF Core migrations as the database owner (POSTGRES_USER),
+  # then exits. The "tools" profile keeps "up", "config --services" and the deploy and
+  # health checks away from it; ops/deploy.sh runs it before starting a new api with:
+  #   docker compose run --rm --build migrate
+  migrate:
+    build:
+      context: ./backend
+      provenance: false  # see api
+    profiles: ["tools"]
+    command: ["migrate"]
+    restart: "no"
+    environment:
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
     depends_on:
       postgres:
         condition: service_healthy
