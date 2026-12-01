@@ -19,12 +19,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
 }
 
 var jwtSigningKey = builder.Configuration["Jwt:SigningKey"];
-if (string.IsNullOrWhiteSpace(jwtSigningKey) || Encoding.UTF8.GetByteCount(jwtSigningKey) < 32)
-{
-    throw new InvalidOperationException(
-        "Jwt:SigningKey is missing or shorter than 32 bytes. " +
-        "In Docker, set Jwt__SigningKey (generate one with: openssl rand -hex 32).");
-}
+
 
 // Add services to the container.
 
@@ -45,7 +40,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey)),
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey!)),
             ValidateIssuer = false,
             ValidateAudience = false,
         };
@@ -55,11 +50,38 @@ builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 
 var app = builder.Build();
 
-// Apply any pending EF Core migrations before the app starts taking requests.
+// Admin command mode: dotnet backend.dll migrate applies pending migrations and
+// exits (ops/deploy.sh runs it in the migrate service, as the database owner).
+if (args.Length > 0 && args[0] == "migrate")
+{
+    if (args.Length != 1)
+    {
+        Console.Error.WriteLine("Usage: dotnet backend.dll migrate");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    var succeeded = await MigrateCommand.RunAsync(app.Services);
+    Environment.ExitCode = succeeded ? 0 : 1;
+    return;
+}
+
+// Refuse to start while migrations are pending. The API's database role
+// (studystack_app) can only read and write rows, so it can't apply them; the
+// migrate step does: ops/deploy.sh on the servers, dotnet run -- migrate locally.
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await db.Database.MigrateAsync();
+    var migrations = (await db.Database.GetPendingMigrationsAsync()).ToList();
+
+    if (migrations.Count > 0)
+    {
+        var names = string.Join(", ", migrations);
+        throw new InvalidOperationException(
+            $"{migrations.Count} pending migration(s): {names}. The API doesn't apply migrations; " +
+            "on the servers ops/deploy.sh runs the migrate step, locally run: " +
+            "dotnet run -- migrate (or dotnet ef database update).");
+    }
 }
 
 // Admin command mode: `dotnet backend.dll set-password <username>` changes a password
@@ -76,6 +98,13 @@ if (args.Length > 0 && args[0] == "set-password")
     var succeeded = await SetPasswordCommand.RunAsync(app.Services, args[1]);
     Environment.ExitCode = succeeded ? 0 : 1;
     return;
+}
+
+if (string.IsNullOrWhiteSpace(jwtSigningKey) || Encoding.UTF8.GetByteCount(jwtSigningKey) < 32)
+{
+    throw new InvalidOperationException(
+        "Jwt:SigningKey is missing or shorter than 32 bytes. " +
+        "In Docker, set Jwt__SigningKey (generate one with: openssl rand -hex 32).");
 }
 
 // Configure the HTTP request pipeline.
