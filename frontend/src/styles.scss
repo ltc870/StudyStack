@@ -2,7 +2,10 @@
 @use 'scss/markdown';
 @use 'scss/list-pages'; // NEW: shared Manage Stacks / Manage Cards styles
 @use 'scss/select-bar'; // NEW (bulk move): Manage Cards' select-mode bar
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,200..900;1,8..60,200..900&family=JetBrains+Mono:wght@400;500&display=swap');
+@use '@fontsource-variable/inter';
+@use '@fontsource-variable/source-serif-4/opsz.css';
+@use '@fontsource-variable/source-serif-4/opsz-italic.css';
+@use '@fontsource-variable/jetbrains-mono';
 
 // frontend/src/styles.scss
 :root {
@@ -22,9 +25,9 @@
   --color-focus-ring: #7c8fc4;
 
   // Typography -- font families
-  --font-family-heading: 'Source Serif 4', Georgia, serif;
-  --font-family-body: 'Inter', sans-serif;
-  --font-family-mono: 'JetBrains Mono', monospace;
+  --font-family-heading: 'Source Serif 4 Variable', Georgia, serif;
+  --font-family-body: 'Inter Variable', sans-serif;
+  --font-family-mono: 'JetBrains Mono Variable', monospace;
 
   // Typography -- type scale
   --font-size-hero: 2.875rem; // 46px, Welcome/Login wordmark only
@@ -143,7 +146,8 @@ body {
   // place beside a notch while the background reaches the screen edges
   // (was padding-block: 0 var(--space-4); padding-inline: var(--page-inset);)
   padding-block: 0 calc(var(--space-4) + var(--safe-bottom));
-  padding-inline: calc(var(--page-inset) + var(--safe-left)) calc(var(--page-inset) + var(--safe-right));
+  padding-inline: calc(var(--page-inset) + var(--safe-left))
+    calc(var(--page-inset) + var(--safe-right));
 }
 
 // Shared by the stack editor and delete confirmation modals

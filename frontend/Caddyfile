@@ -1,6 +1,27 @@
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
 
+	# NEW: security headers on every response, the app's files and the API's
+	# answers alike (checklist 5.2; plan: claude/studystack-security-headers-plan.md).
+	# The "-" lines delete a header; a deletion makes Caddy apply this whole
+	# block as the response is written, after reverse_proxy has copied the
+	# API's own headers, so it also removes Kestrel's "Server" and Caddy's "Via".
+	header {
+		# Only StudyStack's own files may run or load. Styles also allow inline
+		# <style>, which Angular adds at runtime for component styles. The fonts
+		# are bundled in the app (Fontsource), so no outside address is needed.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		# HTTPS only for a year; no includeSubDomains, no preload.
+		Strict-Transport-Security "max-age=31536000"
+		# Browsers trust Content-Type instead of guessing.
+		X-Content-Type-Options "nosniff"
+		# No address is sent along with outgoing requests.
+		Referrer-Policy "no-referrer"
+		# Don't name the software (Caddy, Kestrel).
+		-Server
+		-Via
+	}
+
 	handle /api/* {
 		reverse_proxy api:8080
 	}
