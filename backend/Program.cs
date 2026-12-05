@@ -43,6 +43,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuerSigningKey = true,
+            // this runs on the first authenticated request, after the key check further down has already thrown
+            // if the key is missing or under 32 bytes, so it can't be null here.
+            // moving that check below app.Run(), or resolving these options before it, would break that guarantee
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey!)),
             ValidateIssuer = false,
             ValidateAudience = false,
@@ -139,6 +142,9 @@ if (args.Length > 0 && args[0] == "set-password")
     return;
 }
 
+// This line sits after the command-mode checks because migrate and set-password never issue or validate tokens,
+// and the migrate service in docker-compose.prod.yml doesn't get Jwt__SigningKey at all, so checking the key
+// earlier would stop the migrate step on every deploy. 
 if (string.IsNullOrWhiteSpace(jwtSigningKey) || Encoding.UTF8.GetByteCount(jwtSigningKey) < 32)
 {
     throw new InvalidOperationException(
