@@ -2,7 +2,7 @@
 # StudyStack: back up the production database with pg_dump.
 #
 # Run as root, nightly, by /etc/cron.d/studystack-backup (see ops/studystack-backup.cron),
-# or by hand with: sudo ~/StudyStack/ops/backup-db.sh
+# or by hand from the stack's repo folder with: sudo ops/backup-db.sh
 #
 # What it does:
 #   1. Runs pg_dump inside the postgres container (custom format, -Fc). The container
