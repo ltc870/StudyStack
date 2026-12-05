@@ -29,7 +29,14 @@ services:
       # The API's own role, studystack_app: it can only read and write rows in the app's
       # tables (ops/create-app-role.sh creates it). The database owner's password never
       # reaches this container; migrations run in the migrate service below.
-      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${APP_DB_USER:-studystack_app};Password=${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env, then run sudo ops/create-app-role.sh}"
+      # If APP_DB_PASSWORD is missing, Compose refuses to start ("required variable
+      # APP_DB_PASSWORD is missing a value"): set it in .env, then run
+      # sudo ops/create-app-role.sh. (No custom message after ":?" on purpose: secret
+      # scanners read any text after "Password=" as a password.)
+      # GSS Encryption Mode=Disable: Npgsql otherwise tries GSSAPI (Kerberos) first and
+      # logs "Cannot load library libgssapi_krb5.so.2" (the image doesn't have it) before
+      # falling back. Postgres here is reached over the stack's own network, no Kerberos.
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${APP_DB_USER:-studystack_app};Password=${APP_DB_PASSWORD:?};GSS Encryption Mode=Disable"
       Jwt__SigningKey: ${JWT_SIGNING_KEY}
       # Trust X-Forwarded-For / X-Forwarded-Proto from Caddy. Safe only because the api
       # service publishes no ports, so Caddy is the only thing that can reach it.
@@ -50,7 +57,8 @@ services:
     command: ["migrate"]
     restart: "no"
     environment:
-      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      # GSS Encryption Mode=Disable: see api.
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};GSS Encryption Mode=Disable"
     depends_on:
       postgres:
         condition: service_healthy

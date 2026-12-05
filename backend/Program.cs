@@ -43,6 +43,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuerSigningKey = true,
+            // ! Is tellin the compiler that we know this value is not null, even though the type is string? (string? means it could be null)
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey!)),
             ValidateIssuer = false,
             ValidateAudience = false,
@@ -139,6 +140,9 @@ if (args.Length > 0 && args[0] == "set-password")
     return;
 }
 
+// This line sits after the command-mode checks because migrate and set-password never issue or validate tokens,
+// and the migrate service in docker-compose.prod.yml doesn't get Jwt__SigningKey at all, so checking the key
+// earlier would stop the migrate step on every deploy. 
 if (string.IsNullOrWhiteSpace(jwtSigningKey) || Encoding.UTF8.GetByteCount(jwtSigningKey) < 32)
 {
     throw new InvalidOperationException(
