@@ -61,11 +61,25 @@ export class Login {
       if (error instanceof HttpErrorResponse && error.status === 401) {
         this.isCredentialError.set(true);
         this.errorMessage.set('Incorrect username or password');
+      } else if (error instanceof HttpErrorResponse && error.status === 429) {
+        this.errorMessage.set(this.tooManyAttemptsMessage(error.headers.get('Retry-After')));
       } else {
-        this.errorMessage.set('Unable to reach the server');
+        this.errorMessage.set('Unable to reach the server.');
       }
     } finally {
       this.isSubmitting.set(false);
     }
+  }
+
+  // The API answers 429 with Retry-After in seconds (checklist 5.1).
+  private tooManyAttemptsMessage(retryAfter: string | null): string {
+    const seconds = retryAfter === null ? NaN : Number(retryAfter);
+
+    if (!(seconds > 0)) {
+      return 'Too many sign-in attempts. Try again in a few minutes.';
+    }
+
+    const minutes = Math.ceil(seconds / 60);
+    return `Too many sign-in attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;
   }
 }

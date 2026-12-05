@@ -8,6 +8,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using backend.Admin;
+using System.Globalization;
+using System.Threading.RateLimiting;
+using backend.Controllers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -47,6 +50,42 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        var httpContext = context.HttpContext;
+
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            httpContext.Response.Headers.RetryAfter =
+                ((long)Math.Ceiling(retryAfter.TotalSeconds)).ToString(NumberFormatInfo.InvariantInfo);
+        }
+
+        var logger = httpContext.RequestServices
+            .GetRequiredService<ILoggerFactory>()
+            .CreateLogger("RateLimiting");
+        logger.LogWarning("Sign-in rate limit reached for {ClientAddress}",
+            httpContext.Connection.RemoteIpAddress);
+
+        await httpContext.Response.WriteAsync("Too many sign-in attempts. Try again later.", cancellationToken);
+    };
+
+    // One fixed window per device: its tailnet address, which Caddy passes on in
+    // X-Forwarded-For and the forwarded-headers middleware puts in RemoteIpAddress.
+    options.AddPolicy(AuthController.LoginRateLimitPolicy, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(5),
+                QueueLimit = 0
+            }));
+});
 
 var app = builder.Build();
 
@@ -113,6 +152,8 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
+
+app.UseRateLimiter();
 
 app.UseAuthentication();
 

@@ -1,3 +1,15 @@
+# NEW: global options (checklist 5.1; plan: claude/studystack-rate-limiting-plan.md).
+# Tailscale serve, in the same network as Caddy, connects from 127.0.0.1 and sets
+# X-Forwarded-For to the device's tailnet address (replacing anything the device
+# sent). Trust that header from 127.0.0.1 only, so {client_ip} below is the device.
+# strict: read the header right to left, skipping trusted addresses.
+{
+	servers {
+		trusted_proxies static 127.0.0.1/32
+		trusted_proxies_strict
+	}
+}
+
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
 
@@ -23,7 +35,13 @@
 	}
 
 	handle /api/* {
-		reverse_proxy api:8080
+		# CHANGED: send the API exactly one X-Forwarded-For value, the device's
+		# address. Without this line it would read "<device>, 127.0.0.1", and the
+		# API uses only the rightmost value (ForwardLimit 1), so every device would
+		# look like 127.0.0.1 to its per-device sign-in limit.
+		reverse_proxy api:8080 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	handle {
