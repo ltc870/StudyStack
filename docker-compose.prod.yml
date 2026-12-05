@@ -1,5 +1,12 @@
 name: studystack-prod
 
+# Compose refuses to run (up, config, deploy) without APP_DB_PASSWORD in .env, with this
+# message. The check lives here, not in the api's connection string, because secret
+# scanners (GitGuardian) read anything but a plain variable after a connection string's
+# password key as a password. Compose ignores top-level x- fields apart from filling in
+# their variables.
+x-required-env: "${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env, then run sudo ops/create-app-role.sh}"
+
 services:
   postgres:
     image: postgres:18
@@ -29,14 +36,11 @@ services:
       # The API's own role, studystack_app: it can only read and write rows in the app's
       # tables (ops/create-app-role.sh creates it). The database owner's password never
       # reaches this container; migrations run in the migrate service below.
-      # If APP_DB_PASSWORD is missing, Compose refuses to start ("required variable
-      # APP_DB_PASSWORD is missing a value"): set it in .env, then run
-      # sudo ops/create-app-role.sh. (No custom message after ":?" on purpose: secret
-      # scanners read any text after "Password=" as a password.)
+      # APP_DB_PASSWORD must be set: see x-required-env at the top.
       # GSS Encryption Mode=Disable: Npgsql otherwise tries GSSAPI (Kerberos) first and
       # logs "Cannot load library libgssapi_krb5.so.2" (the image doesn't have it) before
       # falling back. Postgres here is reached over the stack's own network, no Kerberos.
-      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${APP_DB_USER:-studystack_app};Password=${APP_DB_PASSWORD:?};GSS Encryption Mode=Disable"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${APP_DB_USER:-studystack_app};Password=${APP_DB_PASSWORD};GSS Encryption Mode=Disable"
       Jwt__SigningKey: ${JWT_SIGNING_KEY}
       # Trust X-Forwarded-For / X-Forwarded-Proto from Caddy. Safe only because the api
       # service publishes no ports, so Caddy is the only thing that can reach it.
