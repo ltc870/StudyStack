@@ -43,7 +43,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuerSigningKey = true,
-            // ! Is tellin the compiler that we know this value is not null, even though the type is string? (string? means it could be null)
+            // this runs on the first authenticated request, after the key check further down has already thrown
+            // if the key is missing or under 32 bytes, so it can't be null here.
+            // moving that check below app.Run(), or resolving these options before it, would break that guarantee
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey!)),
             ValidateIssuer = false,
             ValidateAudience = false,
