@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace backend.Controllers;
 
@@ -17,7 +18,8 @@ namespace backend.Controllers;
 public class AuthController : ControllerBase
 {
     private const string RefreshCookieName = "refreshToken";
-    
+    public const string LoginRateLimitPolicy = "login";
+
     private readonly AppDbContext _dbContext;
     private readonly IPasswordHasher<User> _passwordHasher;
     private readonly IConfiguration _configuration;
@@ -28,8 +30,9 @@ public class AuthController : ControllerBase
         _passwordHasher = passwordHasher;
         _configuration = configuration;
     }
-    
+
     // POST
+    [EnableRateLimiting(LoginRateLimitPolicy)]
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequestDto request)
     {
