@@ -5,14 +5,13 @@
 # or by hand from the stack's repo folder with: sudo ops/health-check.sh
 #
 # It checks the stack its own repo folder belongs to:
-#   - the VM:         ~/StudyStack (docker-compose.prod.yml, project studystack-prod)
 #   - an environment: ~/applications/environments/production/studystack-prod on homeserver,
-#                     whose .env sets COMPOSE_FILE and COMPOSE_PROJECT_NAME
+#                     whose .env sets COMPOSE_FILE, COMPOSE_PROJECT_NAME and TS_HOSTNAME
 #
 # Checks:
 #   1. Every service in the stack has a running container, and every container with a
-#      health check is healthy (postgres, api, caddy, plus tailscale on homeserver).
-#   2. https://<machine>/api/health/db answers 200 with a valid certificate
+#      health check is healthy (postgres, api, tailscale and caddy).
+#   2. https://<TS_HOSTNAME>.<tailnet>/api/health/db answers 200 with a valid certificate
 #      (proves Tailscale, the certificate, Caddy, the API and Postgres in one request).
 #   3. The root disk is less than DISK_LIMIT percent full.
 #   4. A nightly dump (studystack-*.dump) is less than BACKUP_MAX_AGE_HOURS old.
@@ -56,35 +55,31 @@ say() {
 
 cd "$REPO_DIR" || { logger -t "$LOG_TAG" -- "FAILED: cannot cd to $REPO_DIR"; exit 1; }
 
-# Which compose files: an environment's .env names them in COMPOSE_FILE, and docker
-# compose reads that from .env by itself. The VM's .env doesn't, so name the file.
-# (The same rule as ops/deploy.sh.)
+# Which compose files: the environment's .env names them in COMPOSE_FILE, and docker
+# compose reads that from .env by itself. (The same rule as ops/deploy.sh.) Without it,
+# docker compose would fall back to docker-compose.yml, the dev database, so the
+# containers aren't checked at all; the other checks still run and the failure is reported.
 compose=(docker compose)
+compose_ok=1
 if ! grep -q '^COMPOSE_FILE=' .env 2>/dev/null; then
-  compose+=(-f docker-compose.prod.yml)
+  compose_ok=0
+  fail "containers: COMPOSE_FILE is not set in $REPO_DIR/.env (not an environment folder?); containers not checked"
 fi
 
-# The health address. The VM's .env has SITE_ADDRESS (its MagicDNS name). An environment
-# has TS_HOSTNAME instead, and homeserver can't resolve *.ts.net names, so curl is given
-# the machine's Tailscale IP with --resolve, which keeps the normal certificate check for
-# the real name. Only those two lines of .env are read.
+# The health address: https://<TS_HOSTNAME>.<tailnet>/api/health/db. homeserver can't
+# resolve *.ts.net names, so curl is given the machine's Tailscale IP with --resolve,
+# which keeps the normal certificate check for the real name. Only the TS_HOSTNAME line
+# of .env is read.
 resolve=()
 if [[ -z "${HEALTH_URL:-}" ]]; then
-  site="$(sed -n 's/^SITE_ADDRESS=//p' .env 2>/dev/null | tail -1)"
-  if [[ -z "$site" ]]; then
-    ts_hostname="$(sed -n 's/^TS_HOSTNAME=//p' .env 2>/dev/null | tail -1)"
-    if [[ -n "$ts_hostname" ]]; then
-      site="$ts_hostname.$TAILNET"
-    fi
-  fi
-  if [[ -n "$site" ]]; then
+  ts_hostname="$(sed -n 's/^TS_HOSTNAME=//p' .env 2>/dev/null | tail -1)"
+  if [[ -n "$ts_hostname" ]]; then
+    site="$ts_hostname.$TAILNET"
     HEALTH_URL="https://$site/api/health/db"
-    if [[ "$site" == *."$TAILNET" ]]; then
-      # "tailscale ip" asks Tailscale itself, so it works without DNS.
-      resolve_ip="$(tailscale ip -4 "${site%%.*}" 2>/dev/null | head -1 || true)"
-      if [[ -n "$resolve_ip" ]]; then
-        resolve=(--resolve "$site:443:$resolve_ip")
-      fi
+    # "tailscale ip" asks Tailscale itself, so it works without DNS.
+    resolve_ip="$(tailscale ip -4 "$ts_hostname" 2>/dev/null | head -1 || true)"
+    if [[ -n "$resolve_ip" ]]; then
+      resolve=(--resolve "$site:443:$resolve_ip")
     fi
   fi
 fi
@@ -93,9 +88,11 @@ fi
 #    "docker compose ps -a -q <service>" prints its container ID (also when it is
 #    stopped); "docker inspect" reports its state and, if it has a health check, health.
 services=()
-mapfile -t services < <("${compose[@]}" config --services 2>/dev/null)
-if (( ${#services[@]} == 0 )); then
-  fail "containers: docker compose config failed in $REPO_DIR (run it by hand to see why)"
+if (( compose_ok )); then
+  mapfile -t services < <("${compose[@]}" config --services 2>/dev/null)
+  if (( ${#services[@]} == 0 )); then
+    fail "containers: docker compose config failed in $REPO_DIR (run it by hand to see why)"
+  fi
 fi
 for service in "${services[@]}"; do
   id="$("${compose[@]}" ps -a -q "$service" 2>/dev/null)"
@@ -118,7 +115,7 @@ say "containers checked: ${services[*]}"
 # 2. The whole path, API -> database included. curl checks the certificate as usual
 #    (no -k). -w prints the HTTP status; 000 means no answer at all.
 if [[ -z "${HEALTH_URL:-}" ]]; then
-  fail "api: neither SITE_ADDRESS nor TS_HOSTNAME is set in $REPO_DIR/.env"
+  fail "api: TS_HOSTNAME is not set in $REPO_DIR/.env"
 else
   curl_error="$(mktemp)"
   code="$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "${resolve[@]}" "$HEALTH_URL" 2>"$curl_error")"

@@ -73,12 +73,14 @@ services:
       provenance: false  # see api
     restart: unless-stopped
     environment:
-      # The Caddyfile's site address. On the server, the MagicDNS name, which turns on
-      # HTTPS. Falls back to :80 (plain HTTP, no certificate) for local testing.
+      # The Caddyfile's site address: a MagicDNS name turns on HTTPS. Falls back to :80
+      # (plain HTTP, no certificate) for local testing. On homeserver,
+      # docker-compose.tailscale.yml sets :80 and Tailscale's serve holds the certificate.
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     ports:
-      # Publish only on CADDY_BIND_ADDRESS: the VM's Tailscale IP on the server,
-      # 127.0.0.1 (this computer only) when the variable isn't set, e.g. local testing.
+      # Publish only on CADDY_BIND_ADDRESS: a machine's Tailscale IP, or 127.0.0.1 (this
+      # computer only) when the variable isn't set, e.g. local testing. On homeserver,
+      # docker-compose.tailscale.yml publishes nothing.
       - "${CADDY_BIND_ADDRESS:-127.0.0.1}:80:80"
       - "${CADDY_BIND_ADDRESS:-127.0.0.1}:443:443"
       - "${CADDY_BIND_ADDRESS:-127.0.0.1}:443:443/udp"
