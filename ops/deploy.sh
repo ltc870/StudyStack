@@ -7,9 +7,8 @@
 #   ops/deploy.sh              deploys main
 #
 # It works on the stack its own repo folder belongs to:
-#   - the VM:         ~/StudyStack (docker-compose.prod.yml, project studystack-prod)
 #   - an environment: ~/applications/environments/<test|production>/studystack-<env>,
-#                     whose .env sets COMPOSE_FILE and COMPOSE_PROJECT_NAME
+#                     whose .env sets COMPOSE_FILE, COMPOSE_PROJECT_NAME and TS_HOSTNAME
 #
 # What it does:
 #   1. Refuses a branch other than main unless the project is a test one (its name
@@ -78,13 +77,11 @@ main() {
   cd "$repo_dir" || fail "cannot cd to $repo_dir"
   [[ -f .env ]] || fail "no .env in $repo_dir"
 
-  # Which compose files: an environment's .env names them in COMPOSE_FILE, and docker
-  # compose reads that from .env by itself. The VM's .env doesn't, so name the file.
-  # (An exported variable wouldn't work: sudo doesn't pass the environment through.)
+  # Which compose files: the environment's .env names them in COMPOSE_FILE, and docker
+  # compose reads that from .env by itself. Without it, docker compose would fall back
+  # to docker-compose.yml, the dev database, so refuse instead.
+  grep -q '^COMPOSE_FILE=' .env || fail "COMPOSE_FILE is not set in $repo_dir/.env (not an environment folder?)"
   local -a compose=(docker compose)
-  if ! grep -q '^COMPOSE_FILE=' .env; then
-    compose+=(-f docker-compose.prod.yml)
-  fi
 
   # The project name decides what may be deployed: config prints "name: <project>" first.
   local project
@@ -190,18 +187,13 @@ main() {
     fi
   done
 
-  # 5c. The whole path. The VM's .env has SITE_ADDRESS, which it can resolve. An
-  #     environment has TS_HOSTNAME instead, and homeserver can't resolve *.ts.net
-  #     names, so curl is given the machine's Tailscale IP with --resolve, which keeps
-  #     the normal certificate check for the real name.
-  local site resolve_ip="" url code=""
-  site="$(sed -n 's/^SITE_ADDRESS=//p' .env | tail -1)"
-  if [[ -z "$site" ]]; then
-    local ts_hostname
-    ts_hostname="$(sed -n 's/^TS_HOSTNAME=//p' .env | tail -1)"
-    [[ -n "$ts_hostname" ]] || fail "neither SITE_ADDRESS nor TS_HOSTNAME is set in .env"
-    site="$ts_hostname.$tailnet"
-  fi
+  # 5c. The whole path, at https://<TS_HOSTNAME>.<tailnet>. homeserver can't resolve
+  #     *.ts.net names, so curl is given the machine's Tailscale IP with --resolve,
+  #     which keeps the normal certificate check for the real name.
+  local ts_hostname site resolve_ip="" url code=""
+  ts_hostname="$(sed -n 's/^TS_HOSTNAME=//p' .env | tail -1)"
+  [[ -n "$ts_hostname" ]] || fail "TS_HOSTNAME is not set in .env"
+  site="$ts_hostname.$tailnet"
   url="https://$site/api/health/db"
   step "waiting for $url"
   local -a curl_args=(-sS -m 10 -o /dev/null -w '%{http_code}')
